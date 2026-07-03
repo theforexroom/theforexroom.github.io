@@ -568,15 +568,23 @@
         async function adminUpdatePnL(tid) {
             const val = parseFloat(document.getElementById(`pnl-${tid}`).value.replace(/,/g, '')); 
             if (isNaN(val)) return showToast("Please enter a valid number for PnL.", "error");
-            await db.collection('trades').doc(tid).update({ manualPnL: val }); // Allow setting 0 or negative PnL
-            showToast("Manual PnL updated.", "info");
+            try {
+                await db.collection('trades').doc(tid).update({ manualPnL: val });
+                showToast("Manual PnL updated.", "info");
+            } catch(e) {
+                showToast("Error updating PnL: " + e.message, "error");
+            }
         }
 
         async function adminCloseTrade(tid) {
             const confirmed = await showPrompt("Force Close", "Are you sure you want to force close this trade?", false);
             if(confirmed) {
-                await db.collection('trades').doc(tid).update({ status: 'CLOSED', pnl: 0 });
-                showToast("Trade closed successfully.", "success");
+                try {
+                    await db.collection('trades').doc(tid).update({ status: 'CLOSED', pnl: 0 });
+                    showToast("Trade closed successfully.", "success");
+                } catch(e) {
+                    showToast("Error closing trade: " + e.message, "error");
+                }
             }
         }
 
@@ -919,8 +927,12 @@
         }
 
         async function toggleCoupon(id, status) {
-            await db.collection('coupons').doc(id).update({ active: status });
-            showToast("Coupon status updated.", "success");
+            try {
+                await db.collection('coupons').doc(id).update({ active: status });
+                showToast("Coupon status updated.", "success");
+            } catch(e) {
+                showToast("Error updating coupon: " + e.message, "error");
+            }
         }
 
         // --- KYC MANAGEMENT ---
@@ -978,8 +990,12 @@
 
         async function handleKYCStatus(uid, status) {
             const msg = status === 'Verified' ? "KYC Approved" : "KYC Rejected";
-            await db.collection('users').doc(uid).update({ kycStatus: status });
-            showToast(msg, status === 'Verified' ? "success" : "error");
+            try {
+                await db.collection('users').doc(uid).update({ kycStatus: status });
+                showToast(msg, status === 'Verified' ? "success" : "error");
+            } catch(e) {
+                showToast("Error updating KYC status: " + e.message, "error");
+            }
         }
 
         // --- LEADERBOARD MANAGEMENT FUNCTIONS (FIXED MISSING FUNCTIONS) ---
@@ -1126,8 +1142,12 @@
         async function removeFromLeaderboard(id) {
             const confirmed = await showPrompt("Remove Entry", "Remove this user from leaderboard?", false);
             if(confirmed) {
-                await db.collection('leaderboard').doc(id).delete();
-                showToast("Entry removed.", "info");
+                try {
+                    await db.collection('leaderboard').doc(id).delete();
+                    showToast("Entry removed.", "info");
+                } catch(e) {
+                    showToast("Error removing entry: " + e.message, "error");
+                }
             }
         }
 
