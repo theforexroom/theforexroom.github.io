@@ -6,6 +6,7 @@
     <title>The Forex Room | Pro Elite</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+    <link rel="stylesheet" href="shared/styles.css">
     <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
     <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-auth.js"></script>
     <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-firestore.js"></script>
@@ -45,13 +46,7 @@
         header { background-color: var(--bg-color); border-bottom: 1px solid var(--border-color); transition: all 0.3s; }
         input:not([type="checkbox"]):not(.bg-yellow-500), textarea { background-color: var(--input-bg) !important; border: 1px solid var(--border-color) !important; color: var(--text-color) !important; }
         
-        /* Custom Animations for Toasts */
-        @keyframes slideIn { from { transform: translateX(100%); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
-        .toast-animate { animation: slideIn 0.3s ease-out forwards; }
-        
-        /* Custom Prompt Styling */
-        #prompt-modal input::placeholder { color: #4b5563; }
-        .modal-blur { backdrop-filter: blur(8px); }
+        /* Toast/Modal styles are in shared/styles.css */
         
         /* Progress Bar styles */
         .progress-container { background: var(--border-color); border-radius: 20px; height: 6px; overflow: hidden; margin: 10px 0; }
@@ -875,27 +870,9 @@
         </div>
     </div>
 
+    <script src="shared/firebase-config.js"></script>
+    <script src="shared/ui-utils.js"></script>
     <script>
-        // FIREBASE CONFIG
-        const firebaseConfig = {
-            apiKey: "AIzaSyBQhAPr84ML-TD5hMV6vb3f_k1ywJnOH78",
-            authDomain: "the-forex-room.firebaseapp.com",
-            projectId: "the-forex-room",
-            storageBucket: "the-forex-room.firebasestorage.app",
-            messagingSenderId: "880145153069",
-            appId: "1:880145153069:web:ac4ce3d2e5b21dfa860ca4",
-            measurementId: "G-Q80M6KB90C"
-        };
-
-        firebase.initializeApp(firebaseConfig);
-        // Firebase SDK version 8.10.1 is quite old. Consider upgrading to v9+ for modular API and tree-shaking benefits.
-        // Hardcoding ADMIN_UID in client-side JS is a security risk.
-        // For production, implement Firebase Security Rules to restrict access based on user roles
-        // and/or use Firebase Custom Claims to mark admin users on the server-side.
-        // Client-side checks can be bypassed.
-        const auth = firebase.auth();
-        const db = firebase.firestore();
-        const ADMIN_UID = "t0XAOmRtUNU3hj1z1GjWK2kE7ei1";
         const MERCHANT_UPI_ID = "samar.raza@fam"; // Change this UPI ID here to update everywhere
 
         // Pairs updated via Live WebSocket (should not have random fluctuations)
@@ -2654,40 +2631,7 @@
             });
         }
 
-        // NEW UI HELPER FUNCTIONS
-        function showToast(msg, type = "success") {
-            const container = document.getElementById('toast-container');
-            const toast = document.createElement('div');
-            const colors = { success: 'border-green-500', error: 'border-red-500', info: 'border-yellow-500' };
-            
-            toast.className = `p-4 card-bg border-l-4 ${colors[type] || 'border-blue-500'} shadow-2xl min-w-[250px] toast-animate pointer-events-auto`;
-            toast.innerHTML = `<div class="flex items-center gap-3">
-                <i class="fas ${type==='success'?'fa-check-circle text-green-500':(type==='error'?'fa-exclamation-circle text-red-500':'fa-info-circle text-yellow-500')}"></i>
-                <div><p class="text-[10px] font-bold uppercase text-gray-400">${type}</p><p class="text-[11px] font-bold">${msg}</p></div>
-            </div>`;
-            
-            container.appendChild(toast);
-            setTimeout(() => {
-                toast.style.opacity = '0';
-                toast.style.transition = 'opacity 0.5s ease';
-                setTimeout(() => toast.remove(), 500);
-            }, 4000);
-        }
-
-        function showPrompt(title, msg, isPrompt = false) {
-            return new Promise((resolve) => {
-                const modal = document.getElementById('prompt-modal');
-                const input = document.getElementById('prompt-input');
-                document.getElementById('prompt-title').innerText = title;
-                document.getElementById('prompt-msg').innerText = msg;
-                input.classList.toggle('hidden', !isPrompt);
-                input.value = ""; modal.classList.remove('hidden');
-
-                const cleanup = (val) => { modal.classList.add('hidden'); resolve(val); };
-                document.getElementById('prompt-confirm').onclick = () => cleanup(isPrompt ? input.value : true);
-                document.getElementById('prompt-cancel').onclick = () => cleanup(null);
-            });
-        }
+        // showToast() and showPrompt() are in shared/ui-utils.js
 
         // Only render market periodically as a backup to save resources and prevent scroll/flicker issues
         setInterval(() => {
