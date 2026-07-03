@@ -1,0 +1,31 @@
+/* Shared Styles
+   Common CSS used by both index.html and admin.html */
+
+/* Toast slide-in animation */
+@keyframes slideIn {
+    from { transform: translateX(100%); opacity: 0; }
+    to { transform: translateX(0); opacity: 1; }
+}
+.toast-animate { animation: slideIn 0.3s ease-out forwards; }
+
+/* Modal backdrop blur */
+.modal-blur { backdrop-filter: blur(8px); }
+
+/* Prompt modal input placeholder */
+#prompt-modal input::placeholder { color: #4b5563; }
+
+/* Card background */
+.card-bg { background: #1c2128; border: 1px solid #30363d; border-radius: 12px; }
+
+/* Section visibility */
+.section { display: none; padding: 20px; min-height: 100vh; }
+.section-active { display: block; }
+
+/* Badge style */
+.badge { padding: 2px 6px; border-radius: 4px; font-size: 8px; font-weight: bold; text-transform: uppercase; }
+
+/* Remove default input outline */
+input { outline: none; }
+
+/* Hide scrollbar */
+.no-scrollbar::-webkit-scrollbar { display: none; }
