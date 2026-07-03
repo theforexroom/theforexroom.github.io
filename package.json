@@ -1,0 +1,13 @@
+{
+  "name": "theforexroom",
+  "version": "1.0.0",
+  "description": "The Forex Room - Global Multi-Asset Trading Terminal",
+  "scripts": {
+    "test": "jest --coverage",
+    "test:watch": "jest --watch"
+  },
+  "devDependencies": {
+    "jest": "^29.7.0",
+    "@jest/globals": "^29.7.0"
+  }
+}
