@@ -926,21 +926,25 @@
             const amt = parseFloat(document.getElementById('dep-amount-input').value);
             if(!amt) return showToast("Enter amount first", "error");
             
-            const snap = await db.collection('coupons').where('code', '==', code).get();
-            if(snap.empty) return showToast("Invalid Coupon", "error");
-            const cpDoc = snap.docs[0];
-            const cp = cpDoc.data();
-            
-            if(!cp.active) return showToast("Coupon is Expired", "error");
-            
-            depositData.coupon = cp;
-            depositData.amount = amt;
-            depositData.toPay = Math.max(0, amt - cp.value);
-            document.getElementById('final-pay-box').classList.remove('hidden');
-            document.getElementById('credit-amt').innerText = "₹" + amt;
-            document.getElementById('disc-amt').innerText = "-₹" + cp.value;
-            document.getElementById('pay-amt').innerText = "₹" + depositData.toPay;
-            showToast("Coupon Applied!", "success");
+            try {
+                const snap = await db.collection('coupons').where('code', '==', code).get();
+                if(snap.empty) return showToast("Invalid Coupon", "error");
+                const cpDoc = snap.docs[0];
+                const cp = cpDoc.data();
+                
+                if(!cp.active) return showToast("Coupon is Expired", "error");
+                
+                depositData.coupon = cp;
+                depositData.amount = amt;
+                depositData.toPay = Math.max(0, amt - cp.value);
+                document.getElementById('final-pay-box').classList.remove('hidden');
+                document.getElementById('credit-amt').innerText = "₹" + amt;
+                document.getElementById('disc-amt').innerText = "-₹" + cp.value;
+                document.getElementById('pay-amt').innerText = "₹" + depositData.toPay;
+                showToast("Coupon Applied!", "success");
+            } catch(e) {
+                showToast("Error applying coupon: " + e.message, "error");
+            }
         }
 
         function proceedToPayment() {
@@ -1168,6 +1172,7 @@
                 // Listen for Global Settings (Maintenance & Alerts)
                 db.collection('settings').doc('global').onSnapshot(doc => {
                     const s = doc.data();
+                    if(!s) return;
                     if(s.maintenanceMode) {
                         alert("Platform is under maintenance. Please try again later.");
                         auth.signOut();
@@ -1361,7 +1366,7 @@
             history.pushState({ page: 'notifications', modal: true }, "", "#notification-detail");
             
             // Mark as read in background
-            if(!n.read) db.collection('notifications').doc(id).update({read:true});
+            if(!n.read) db.collection('notifications').doc(id).update({read:true}).catch(e => console.error("Error marking notification read:", e));
         }
 
         // Toggle SL/TP inputs visibility
@@ -1480,15 +1485,19 @@
             if(!msg) return showToast("Please enter a message", "error");
             if(!currentUserData) return showToast("User data not ready", "error");
             
-            await db.collection('support_tickets').add({
-                userId: auth.currentUser.uid,
-                userName: currentUserData.name,
-                messages: [{ role: 'user', text: msg, time: Date.now() }],
-                status: 'OPEN',
-                timestamp: firebase.firestore.FieldValue.serverTimestamp()
-            });
-            document.getElementById('support-msg').value = '';
-            showToast("Ticket submitted! Our team will reply shortly.", "success");
+            try {
+                await db.collection('support_tickets').add({
+                    userId: auth.currentUser.uid,
+                    userName: currentUserData.name,
+                    messages: [{ role: 'user', text: msg, time: Date.now() }],
+                    status: 'OPEN',
+                    timestamp: firebase.firestore.FieldValue.serverTimestamp()
+                });
+                document.getElementById('support-msg').value = '';
+                showToast("Ticket submitted! Our team will reply shortly.", "success");
+            } catch(e) {
+                showToast("Error submitting ticket: " + e.message, "error");
+            }
         }
 
         function toggleTheme() {
@@ -1660,12 +1669,16 @@
         async function replyToTicketCustomer(tid) {
             const reply = document.getElementById('cust-reply-'+tid).value;
             if(!reply) return;
-            await db.collection('support_tickets').doc(tid).update({ 
-                messages: firebase.firestore.FieldValue.arrayUnion({ role: 'user', text: reply, time: Date.now() }),
-                timestamp: firebase.firestore.FieldValue.serverTimestamp()
-            });
-            document.getElementById('cust-reply-'+tid).value = '';
-            showToast("Reply sent", "success");
+            try {
+                await db.collection('support_tickets').doc(tid).update({ 
+                    messages: firebase.firestore.FieldValue.arrayUnion({ role: 'user', text: reply, time: Date.now() }),
+                    timestamp: firebase.firestore.FieldValue.serverTimestamp()
+                });
+                document.getElementById('cust-reply-'+tid).value = '';
+                showToast("Reply sent", "success");
+            } catch(e) {
+                showToast("Error sending reply: " + e.message, "error");
+            }
         }
 
         // Function to update the Buy/Sell prices on the main trade panel
@@ -1766,14 +1779,17 @@
                 return;
             }
 
-            await db.collection('trades').add({
-                userId: auth.currentUser.uid, symbol, type, lot,
-                entryPrice: price, stopLoss: sl, takeProfit: tp, 
-                status: orderType === 'MARKET' ? 'OPEN' : 'PENDING', 
-                timestamp: firebase.firestore.FieldValue.serverTimestamp()
-            });
-
-            showToast(`${orderType} ${type} Order Placed at ${price}`, "success");
+            try {
+                await db.collection('trades').add({
+                    userId: auth.currentUser.uid, symbol, type, lot,
+                    entryPrice: price, stopLoss: sl, takeProfit: tp, 
+                    status: orderType === 'MARKET' ? 'OPEN' : 'PENDING', 
+                    timestamp: firebase.firestore.FieldValue.serverTimestamp()
+                });
+                showToast(`${orderType} ${type} Order Placed at ${price}`, "success");
+            } catch(e) {
+                showToast("Error placing order: " + e.message, "error");
+            }
         }
 
         function switchPage(p, el, push = true) {
@@ -1810,21 +1826,25 @@
 
             const upiUrl = `upi://pay?pa=${MERCHANT_UPI_ID}&pn=TheForexRoom&am=${depositData.toPay}&cu=INR`;
             
-            const trx = await db.collection('transactions').add({
-                userId: auth.currentUser.uid, 
-                type: depositData.type === 'ACTIVATION' ? 'WALLET_TRANSFER_REQUEST' : 
-                      (depositData.type === 'GST' ? 'GST_PAYMENT_REQUEST' : 
-                      (depositData.type === 'OVERSEAS' ? 'OVERSEAS_FEE_REQUEST' : 'DEPOSIT_PENDING')),
-                isActivation: depositData.type === 'ACTIVATION',
-                amount: depositData.amount, toPay: depositData.toPay, 
-                method: 'UPI', phone: phone, coupon: depositData.coupon?.code || 'NONE',
-                status: 'INITIATED', timestamp: firebase.firestore.FieldValue.serverTimestamp()
-            });
-            depositData.currentTrxId = trx.id;
-            switchPage('deposit-utr');
-            
-            window.location.href = upiUrl;
-            showToast("Check your payment apps", "info");
+            try {
+                const trx = await db.collection('transactions').add({
+                    userId: auth.currentUser.uid, 
+                    type: depositData.type === 'ACTIVATION' ? 'WALLET_TRANSFER_REQUEST' : 
+                          (depositData.type === 'GST' ? 'GST_PAYMENT_REQUEST' : 
+                          (depositData.type === 'OVERSEAS' ? 'OVERSEAS_FEE_REQUEST' : 'DEPOSIT_PENDING')),
+                    isActivation: depositData.type === 'ACTIVATION',
+                    amount: depositData.amount, toPay: depositData.toPay, 
+                    method: 'UPI', phone: phone, coupon: depositData.coupon?.code || 'NONE',
+                    status: 'INITIATED', timestamp: firebase.firestore.FieldValue.serverTimestamp()
+                });
+                depositData.currentTrxId = trx.id;
+                switchPage('deposit-utr');
+                
+                window.location.href = upiUrl;
+                showToast("Check your payment apps", "info");
+            } catch(e) {
+                showToast("Error initiating payment: " + e.message, "error");
+            }
         }
 
         function initiateQR() {
@@ -1837,31 +1857,39 @@
         }
 
         async function submitQRRequest() {
-            const trx = await db.collection('transactions').add({
-                userId: auth.currentUser.uid, 
-                type: depositData.type === 'ACTIVATION' ? 'WALLET_TRANSFER_REQUEST' : 
-                      (depositData.type === 'GST' ? 'GST_PAYMENT_REQUEST' : 
-                      (depositData.type === 'OVERSEAS' ? 'OVERSEAS_FEE_REQUEST' : 'DEPOSIT_PENDING')),
-                isActivation: depositData.type === 'ACTIVATION',
-                amount: depositData.amount, toPay: depositData.toPay, 
-                method: 'QR', coupon: depositData.coupon?.code || 'NONE',
-                status: 'INITIATED', timestamp: firebase.firestore.FieldValue.serverTimestamp()
-            });
-            depositData.currentTrxId = trx.id;
-            switchPage('deposit-utr');
+            try {
+                const trx = await db.collection('transactions').add({
+                    userId: auth.currentUser.uid, 
+                    type: depositData.type === 'ACTIVATION' ? 'WALLET_TRANSFER_REQUEST' : 
+                          (depositData.type === 'GST' ? 'GST_PAYMENT_REQUEST' : 
+                          (depositData.type === 'OVERSEAS' ? 'OVERSEAS_FEE_REQUEST' : 'DEPOSIT_PENDING')),
+                    isActivation: depositData.type === 'ACTIVATION',
+                    amount: depositData.amount, toPay: depositData.toPay, 
+                    method: 'QR', coupon: depositData.coupon?.code || 'NONE',
+                    status: 'INITIATED', timestamp: firebase.firestore.FieldValue.serverTimestamp()
+                });
+                depositData.currentTrxId = trx.id;
+                switchPage('deposit-utr');
+            } catch(e) {
+                showToast("Error creating payment request: " + e.message, "error");
+            }
         }
 
         async function submitUTR() {
             const utr = document.getElementById('utr-number').value;
             if(!utr || utr.length < 12) return showToast("Enter valid 12-digit UTR", "error");
             
-            await db.collection('transactions').doc(depositData.currentTrxId).update({
-                utr: utr,
-                status: 'AWAITING_APPROVAL'
-            });
-            showToast("Payment submitted! Awaiting Admin approval.", "success");
-            switchPage('home');
-            document.getElementById('utr-number').value = '';
+            try {
+                await db.collection('transactions').doc(depositData.currentTrxId).update({
+                    utr: utr,
+                    status: 'AWAITING_APPROVAL'
+                });
+                showToast("Payment submitted! Awaiting Admin approval.", "success");
+                switchPage('home');
+                document.getElementById('utr-number').value = '';
+            } catch(e) {
+                showToast("Error submitting UTR: " + e.message, "error");
+            }
         }
 
         function openServiceModal(title, content) {
@@ -1934,8 +1962,13 @@
 
         async function toggle2FA() {
             const status = document.getElementById('two-factor-toggle').checked;
-            await db.collection('users').doc(auth.currentUser.uid).update({ twoFactorEnabled: status });
-            showToast("2FA Security " + (status ? "Enabled" : "Disabled"), "info");
+            try {
+                await db.collection('users').doc(auth.currentUser.uid).update({ twoFactorEnabled: status });
+                showToast("2FA Security " + (status ? "Enabled" : "Disabled"), "info");
+            } catch(e) {
+                showToast("Error updating 2FA: " + e.message, "error");
+                document.getElementById('two-factor-toggle').checked = !status;
+            }
         }
 
         async function submitKYC() {
@@ -2112,40 +2145,41 @@
 
         // Automation Engine for SL/TP and Pending Orders
         async function checkAutoExecution() {
-            activeTradesData.forEach(async t => {
-                const item = marketItems.find(m => m.s === t.symbol);
-                if (!item || item.p === 0) return;
-                
-                const liveMid = item.p;
-                const spread = getSpread(t.symbol);
-                
-                if (t.status === 'OPEN') {
-                    // EXIT PRICE LOGIC (Ask for Sell, Bid for Buy)
-                    const exitPrice = t.type === 'BUY' ? (liveMid - spread) : (liveMid + spread);
+            for (const t of activeTradesData) {
+                try {
+                    const item = marketItems.find(m => m.s === t.symbol);
+                    if (!item || item.p === 0) continue;
                     
-                    let shouldClose = false;
-                    if (t.type === 'BUY') {
-                        if (t.takeProfit && exitPrice >= t.takeProfit) shouldClose = true;
-                        if (t.stopLoss && exitPrice <= t.stopLoss) shouldClose = true;
-                    } else {
-                        if (t.takeProfit && exitPrice <= t.takeProfit) shouldClose = true;
-                        if (t.stopLoss && exitPrice >= t.stopLoss) shouldClose = true;
-                    }
+                    const liveMid = item.p;
+                    const spread = getSpread(t.symbol);
+                    
+                    if (t.status === 'OPEN') {
+                        const exitPrice = t.type === 'BUY' ? (liveMid - spread) : (liveMid + spread);
+                        
+                        let shouldClose = false;
+                        if (t.type === 'BUY') {
+                            if (t.takeProfit && exitPrice >= t.takeProfit) shouldClose = true;
+                            if (t.stopLoss && exitPrice <= t.stopLoss) shouldClose = true;
+                        } else {
+                            if (t.takeProfit && exitPrice <= t.takeProfit) shouldClose = true;
+                            if (t.stopLoss && exitPrice >= t.stopLoss) shouldClose = true;
+                        }
 
-                    if (shouldClose) {
-                        // Calculate final PnL at trigger price
-                        const multiplier = item.cat === 'forex' ? 10000 : (item.cat === 'crypto' ? 1 : 100);
-                        const finalPnl = (t.type === 'BUY' ? (exitPrice - t.entryPrice) : (t.entryPrice - exitPrice)) * t.lot * multiplier;
-                        closePosition(t.id, finalPnl, true); // True means automatic execution
+                        if (shouldClose) {
+                            const multiplier = item.cat === 'forex' ? 10000 : (item.cat === 'crypto' ? 1 : 100);
+                            const finalPnl = (t.type === 'BUY' ? (exitPrice - t.entryPrice) : (t.entryPrice - exitPrice)) * t.lot * multiplier;
+                            closePosition(t.id, finalPnl, true);
+                        }
+                    } else if (t.status === 'PENDING') {
+                        if (Math.abs(liveMid - t.entryPrice) <= spread) {
+                            await db.collection('trades').doc(t.id).update({ status: 'OPEN', timestamp: firebase.firestore.FieldValue.serverTimestamp() });
+                            showToast(`Pending order for ${t.symbol} is now ACTIVE.`, "info");
+                        }
                     }
-                } else if (t.status === 'PENDING') {
-                    // PENDING -> OPEN trigger
-                    if (Math.abs(liveMid - t.entryPrice) <= spread) {
-                        await db.collection('trades').doc(t.id).update({ status: 'OPEN', timestamp: firebase.firestore.FieldValue.serverTimestamp() });
-                        showToast(`Pending order for ${t.symbol} is now ACTIVE.`, "info");
-                    }
+                } catch(e) {
+                    console.error(`Auto-execution error for trade ${t.id}:`, e);
                 }
-            });
+            }
         }
 
         function switchTradeView(view) {
@@ -2236,41 +2270,46 @@
         async function closePosition(tradeId, finalPnl, auto = false) {
             if(!auto && !(await showPrompt("Close Trade", "Are you sure you want to close this position?"))) return;
             const userRef = db.collection('users').doc(auth.currentUser.uid);
-            // Update timestamp to now so it appears at top of history
-            await db.collection('trades').doc(tradeId).update({ 
-                status: 'CLOSED', 
-                pnl: finalPnl,
-                timestamp: firebase.firestore.FieldValue.serverTimestamp()
-            });
-            await db.runTransaction(async (t) => {
-                const userDoc = await t.get(userRef);
-                const newEquity = Math.max(0, userDoc.data().wallet.equity + finalPnl);
-                t.update(userRef, { "wallet.equity": newEquity });
-            });
-            // Log to History
-            await db.collection('transactions').add({
-                userId: auth.currentUser.uid, type: 'TRADE_PROFIT_LOSS', amount: finalPnl, 
-                status: 'COMPLETED', timestamp: firebase.firestore.FieldValue.serverTimestamp()
-            });
-            
-            // SHOW PnL CARD
-            const trade = activeTradesData.find(tr => tr.id === tradeId);
-            if(trade) {
-                document.getElementById('card-symbol').innerText = trade.symbol;
-                document.getElementById('card-type').innerText = trade.type + " POSITION";
-                document.getElementById('card-pnl').innerText = (finalPnl >= 0 ? "+" : "") + "₹" + finalPnl.toFixed(2);
-                document.getElementById('card-pnl').className = "text-5xl font-black " + (finalPnl >= 0 ? "text-green-500" : "text-red-500");
-                document.getElementById('card-acc').innerText = "ID: " + currentUserData.accountNumber;
-                document.getElementById('pnl-card-modal').classList.remove('hidden');
+            try {
+                await db.collection('trades').doc(tradeId).update({ 
+                    status: 'CLOSED', 
+                    pnl: finalPnl,
+                    timestamp: firebase.firestore.FieldValue.serverTimestamp()
+                });
+                await db.runTransaction(async (t) => {
+                    const userDoc = await t.get(userRef);
+                    const newEquity = Math.max(0, userDoc.data().wallet.equity + finalPnl);
+                    t.update(userRef, { "wallet.equity": newEquity });
+                });
+                await db.collection('transactions').add({
+                    userId: auth.currentUser.uid, type: 'TRADE_PROFIT_LOSS', amount: finalPnl, 
+                    status: 'COMPLETED', timestamp: firebase.firestore.FieldValue.serverTimestamp()
+                });
+                
+                const trade = activeTradesData.find(tr => tr.id === tradeId);
+                if(trade) {
+                    document.getElementById('card-symbol').innerText = trade.symbol;
+                    document.getElementById('card-type').innerText = trade.type + " POSITION";
+                    document.getElementById('card-pnl').innerText = (finalPnl >= 0 ? "+" : "") + "₹" + finalPnl.toFixed(2);
+                    document.getElementById('card-pnl').className = "text-5xl font-black " + (finalPnl >= 0 ? "text-green-500" : "text-red-500");
+                    document.getElementById('card-acc').innerText = "ID: " + currentUserData.accountNumber;
+                    document.getElementById('pnl-card-modal').classList.remove('hidden');
+                }
+                showToast("Trade Closed & Balance Updated", "success");
+            } catch(e) {
+                showToast("Error closing trade: " + e.message, "error");
+                console.error("Close position failed:", e);
             }
-
-            showToast("Trade Closed & Balance Updated", "success");
         }
 
         async function cancelPendingOrder(tid) {
             if(!(await showPrompt("Cancel Order", "Delete this pending limit order?"))) return;
-            await db.collection('trades').doc(tid).delete();
-            showToast("Pending Order Cancelled", "info");
+            try {
+                await db.collection('trades').doc(tid).delete();
+                showToast("Pending Order Cancelled", "info");
+            } catch(e) {
+                showToast("Error cancelling order: " + e.message, "error");
+            }
         }
 
         function openEditTradeModal(tid) {
@@ -2290,12 +2329,16 @@
         async function handleUpdateTrade() {
             const sl = parseFloat(document.getElementById('edit-sl').value);
             const tp = parseFloat(document.getElementById('edit-tp').value);
-            await db.collection('trades').doc(currentEditTradeId).update({
-                stopLoss: isNaN(sl) ? null : sl,
-                takeProfit: isNaN(tp) ? null : tp
-            });
-            showToast("Order Modified", "success");
-            document.getElementById('edit-trade-modal').classList.add('hidden');
+            try {
+                await db.collection('trades').doc(currentEditTradeId).update({
+                    stopLoss: isNaN(sl) ? null : sl,
+                    takeProfit: isNaN(tp) ? null : tp
+                });
+                showToast("Order Modified", "success");
+                document.getElementById('edit-trade-modal').classList.add('hidden');
+            } catch(e) {
+                showToast("Error modifying order: " + e.message, "error");
+            }
         }
 
         async function handlePartialClose() {
@@ -2327,20 +2370,25 @@
                 return closePosition(trade.id, pnlForPartial);
             }
 
-            await db.runTransaction(async (t) => {
-                const userDoc = await t.get(userRef);
-                const newEquity = Math.max(0, userDoc.data().wallet.equity + pnlForPartial);
-                t.update(userRef, { "wallet.equity": newEquity });
-                t.update(db.collection('trades').doc(trade.id), { lot: trade.lot - partialLot });
-            });
+            try {
+                await db.runTransaction(async (t) => {
+                    const userDoc = await t.get(userRef);
+                    const newEquity = Math.max(0, userDoc.data().wallet.equity + pnlForPartial);
+                    t.update(userRef, { "wallet.equity": newEquity });
+                    t.update(db.collection('trades').doc(trade.id), { lot: trade.lot - partialLot });
+                });
 
-            await db.collection('transactions').add({
-                userId: auth.currentUser.uid, type: 'PARTIAL_CLOSE_PROFIT_LOSS', amount: pnlForPartial, 
-                status: 'COMPLETED', timestamp: firebase.firestore.FieldValue.serverTimestamp()
-            });
+                await db.collection('transactions').add({
+                    userId: auth.currentUser.uid, type: 'PARTIAL_CLOSE_PROFIT_LOSS', amount: pnlForPartial, 
+                    status: 'COMPLETED', timestamp: firebase.firestore.FieldValue.serverTimestamp()
+                });
 
-            showToast(`Closed ${partialLot} lot. Profit: ₹${pnlForPartial.toFixed(2)}`, "success");
-            document.getElementById('edit-trade-modal').classList.add('hidden');
+                showToast(`Closed ${partialLot} lot. Profit: ₹${pnlForPartial.toFixed(2)}`, "success");
+                document.getElementById('edit-trade-modal').classList.add('hidden');
+            } catch(e) {
+                showToast("Error closing partial position: " + e.message, "error");
+                console.error("Partial close failed:", e);
+            }
         }
 
         function setFilter(c, e) { 
@@ -2485,14 +2533,18 @@
 
             if(isActivated) {
                 if(await showPrompt("Confirm Transfer", `Transfer ₹${amt} to your Withdrawal Wallet?`)) {
-                    await db.collection('transactions').add({
-                        userId: auth.currentUser.uid, type: 'WALLET_TRANSFER_REQUEST', 
-                        isActivation: false, // Flag for actual funds transfer
-                        amount: amt, toPay: 0, status: 'AWAITING_APPROVAL', 
-                        timestamp: firebase.firestore.FieldValue.serverTimestamp()
-                    });
-                    showToast("Transfer request submitted!", "success");
-                    switchPage('home');
+                    try {
+                        await db.collection('transactions').add({
+                            userId: auth.currentUser.uid, type: 'WALLET_TRANSFER_REQUEST', 
+                            isActivation: false, // Flag for actual funds transfer
+                            amount: amt, toPay: 0, status: 'AWAITING_APPROVAL', 
+                            timestamp: firebase.firestore.FieldValue.serverTimestamp()
+                        });
+                        showToast("Transfer request submitted!", "success");
+                        switchPage('home');
+                    } catch(e) {
+                        showToast("Error submitting transfer: " + e.message, "error");
+                    }
                 }
             } else {
                 if(await showPrompt("Wallet Activation", "Your just need to activate your trade wallet in order to recieve your profit just pay ₹5850 for the activation fees and it will be refunded back to you along with your profit. Kindly pay and proceed along with your earnings. Proceed to payment?", false)) {
@@ -2539,10 +2591,14 @@
             if(!methods[type]) methods[type] = [];
             methods[type].push(details);
             
-            await db.collection('users').doc(auth.currentUser.uid).update({ paymentMethods: methods });
-            showToast("Payment account added!", "success");
-            document.getElementById('add-method-modal').classList.add('hidden');
-            showSavedMethods(type);
+            try {
+                await db.collection('users').doc(auth.currentUser.uid).update({ paymentMethods: methods });
+                showToast("Payment account added!", "success");
+                document.getElementById('add-method-modal').classList.add('hidden');
+                showSavedMethods(type);
+            } catch(e) {
+                showToast("Error saving payment method: " + e.message, "error");
+            }
         }
 
         function showSavedMethods(type) {
@@ -2603,13 +2659,17 @@
             const method = currentUserData.paymentMethods[type][idx];
             
             if(await showPrompt("Confirm Withdrawal", `Request withdrawal of ₹${amt} to this account?`)) {
-                await db.collection('transactions').add({
-                    userId: auth.currentUser.uid, type: 'WITHDRAW_REQUEST', amount: amt, 
-                    method: type, details: method, status: 'PENDING',
-                    timestamp: firebase.firestore.FieldValue.serverTimestamp()
-                });
-                showToast("Withdrawal request submitted!", "success");
-                switchPage('home');
+                try {
+                    await db.collection('transactions').add({
+                        userId: auth.currentUser.uid, type: 'WITHDRAW_REQUEST', amount: amt, 
+                        method: type, details: method, status: 'PENDING',
+                        timestamp: firebase.firestore.FieldValue.serverTimestamp()
+                    });
+                    showToast("Withdrawal request submitted!", "success");
+                    switchPage('home');
+                } catch(e) {
+                    showToast("Error submitting withdrawal: " + e.message, "error");
+                }
             }
         }
 
