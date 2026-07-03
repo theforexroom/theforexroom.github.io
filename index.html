@@ -3,6 +3,8 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta http-equiv="X-Content-Type-Options" content="nosniff">
+    <meta name="referrer" content="strict-origin-when-cross-origin">
     <title>The Forex Room | Pro Elite</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
@@ -876,6 +878,17 @@
     </div>
 
     <script>
+        // HTML SANITIZATION - Prevents XSS when injecting user data into innerHTML
+        function escapeHtml(str) {
+            if (str === null || str === undefined) return '';
+            return String(str)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#039;');
+        }
+
         // FIREBASE CONFIG
         const firebaseConfig = {
             apiKey: "AIzaSyBQhAPr84ML-TD5hMV6vb3f_k1ywJnOH78",
@@ -1337,12 +1350,12 @@
                     const time = n.timestamp ? n.timestamp.toDate().toLocaleString() : 'Just now';
                     
                     html += `
-                        <div class="p-4 card-bg border-l-4 ${n.read ? 'border-gray-700' : 'border-yellow-500'} mb-3 cursor-pointer" onclick="viewNotifDetail('${n.id}')">
+                        <div class="p-4 card-bg border-l-4 ${n.read ? 'border-gray-700' : 'border-yellow-500'} mb-3 cursor-pointer" onclick="viewNotifDetail('${escapeHtml(n.id)}')">
                             <div class="flex justify-between items-start mb-1">
                                 <p class="text-[9px] font-bold text-yellow-500 uppercase">System Update</p>
-                                <p class="text-[8px] text-gray-500">${time}</p>
+                                <p class="text-[8px] text-gray-500">${escapeHtml(time)}</p>
                             </div>
-                            <p class="text-xs text-gray-300 leading-relaxed line-clamp-1">${n.message}</p>
+                            <p class="text-xs text-gray-300 leading-relaxed line-clamp-1">${escapeHtml(n.message)}</p>
                             <p class="text-[8px] text-yellow-500 mt-2 uppercase font-bold italic tracking-wider">Click to read full message</p>
                         </div>`;
                 });
@@ -1356,7 +1369,7 @@
             if(!n) return;
             
             document.getElementById('detail-notif-time').innerText = n.timestamp ? n.timestamp.toDate().toLocaleString() : 'Just now';
-            document.getElementById('detail-notif-msg').innerText = n.message;
+            document.getElementById('detail-notif-msg').textContent = n.message;
             document.getElementById('notif-detail-modal').classList.remove('hidden');
             history.pushState({ page: 'notifications', modal: true }, "", "#notification-detail");
             
@@ -1525,7 +1538,7 @@
                     let chatHtml = msgs.map(m => `
                         <div class="mb-2 ${m.role === 'admin' ? 'text-left' : 'text-right'}">
                             <p class="text-[8px] font-bold ${m.role === 'admin' ? 'text-yellow-500' : 'text-blue-400'} uppercase">${m.role === 'admin' ? 'Admin' : 'You'}</p>
-                            <p class="text-[11px] text-gray-300 bg-black/40 inline-block p-2 rounded-lg border border-gray-800">${m.text}</p>
+                            <p class="text-[11px] text-gray-300 bg-black/40 inline-block p-2 rounded-lg border border-gray-800">${escapeHtml(m.text)}</p>
                         </div>
                     `).join('');
 
@@ -1585,7 +1598,7 @@
             if (!msg) return;
 
             const chatBox = document.getElementById('ai-chat-box');
-            chatBox.innerHTML += `<div class="user-bubble p-3 text-[11px] max-w-[85%] leading-relaxed">${msg}</div>`;
+            chatBox.innerHTML += `<div class="user-bubble p-3 text-[11px] max-w-[85%] leading-relaxed">${escapeHtml(msg)}</div>`;
             input.value = '';
             chatBox.scrollTop = chatBox.scrollHeight;
 
@@ -1647,7 +1660,7 @@
                 const aiReply = data.candidates[0].content.parts[0].text;
                 
                 document.getElementById(loadingId).remove();
-                chatBox.innerHTML += `<div class="ai-bubble p-3 text-[11px] max-w-[85%] leading-relaxed">${aiReply}</div>`;
+                chatBox.innerHTML += `<div class="ai-bubble p-3 text-[11px] max-w-[85%] leading-relaxed">${escapeHtml(aiReply)}</div>`;
                 chatBox.scrollTop = chatBox.scrollHeight;
             } catch (e) {
                 console.error("AI Assistant Error:", e);
@@ -1872,7 +1885,7 @@
             const titleEl = document.getElementById('service-title');
             const contentEl = document.getElementById('service-content');
             if(titleEl) titleEl.innerText = title;
-            if(contentEl) contentEl.innerHTML = content;
+            if(contentEl) { contentEl.textContent = ''; contentEl.insertAdjacentHTML('beforeend', content); }
             modal.classList.remove('hidden');
         }
 
@@ -2663,7 +2676,7 @@
             toast.className = `p-4 card-bg border-l-4 ${colors[type] || 'border-blue-500'} shadow-2xl min-w-[250px] toast-animate pointer-events-auto`;
             toast.innerHTML = `<div class="flex items-center gap-3">
                 <i class="fas ${type==='success'?'fa-check-circle text-green-500':(type==='error'?'fa-exclamation-circle text-red-500':'fa-info-circle text-yellow-500')}"></i>
-                <div><p class="text-[10px] font-bold uppercase text-gray-400">${type}</p><p class="text-[11px] font-bold">${msg}</p></div>
+                <div><p class="text-[10px] font-bold uppercase text-gray-400">${escapeHtml(type)}</p><p class="text-[11px] font-bold">${escapeHtml(msg)}</p></div>
             </div>`;
             
             container.appendChild(toast);
@@ -2678,8 +2691,8 @@
             return new Promise((resolve) => {
                 const modal = document.getElementById('prompt-modal');
                 const input = document.getElementById('prompt-input');
-                document.getElementById('prompt-title').innerText = title;
-                document.getElementById('prompt-msg').innerText = msg;
+                document.getElementById('prompt-title').textContent = title;
+                document.getElementById('prompt-msg').textContent = msg;
                 input.classList.toggle('hidden', !isPrompt);
                 input.value = ""; modal.classList.remove('hidden');
 
