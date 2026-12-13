@@ -6180,6 +6180,10 @@ function chartMode(mode) {
             showToast(`${orderType} ${type} Order Placed at ${price}`, "success");
         }
 
+        function deskTop() {
+            window.scrollTo(0, 0);
+        }
+
         function switchPage(p, el, push = true) {
             if (push && (history.state?.page !== p || history.state.modal)) {
                 history.pushState({ page: p, personalBack: ['profile', 'personal'].includes(p), fromRecords: p === 'history' || p === 'vip' }, "", "#" + p);
