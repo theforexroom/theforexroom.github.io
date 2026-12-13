@@ -5715,7 +5715,7 @@ function ensureTradingViewWidget() {
     if (!tradingViewWidgetPromise) {
         const script = document.createElement('script');
         script.type = 'module';
-        script.src = 'https://www.tradingview-widget.com/w/en/tv-advanced-chart.js';
+        script.src = 'https://widgets.tradingview-widget.com/w/en/tv-advanced-chart.js';
         tradingViewWidgetPromise = new Promise((resolve, reject) => {
             script.addEventListener('load', () => {
                 customElements.whenDefined('tv-advanced-chart').then(resolve, reject);
