@@ -4402,12 +4402,6 @@
             if (m.updated && m.p > 0) {
                 const samples = m.samples ??= [];
                 if (m.updated !== m.lastSample) { samples.push(m.p); if (samples.length > 36) samples.shift(); m.lastSample = m.updated }
-                const history = m.chartHistory ??= [];
-                if (m.updated !== m.lastChartSample) {
-                    history.push({ time: m.updated, price: m.p });
-                    if (history.length > 1200) history.shift();
-                    m.lastChartSample = m.updated;
-                }
             }
             const row = board.rows.get(m.s); if (row) paintMarket(m, row);
             updateChartWithQuote(m);
@@ -5705,19 +5699,18 @@
             }
             input.oninput = render; render();
         }
-const chartYahooSymbols = {
-    XAUUSD: 'GC=F', XAGUSD: 'SI=F',
-    EURUSD: 'EURUSD=X', GBPUSD: 'GBPUSD=X', USDJPY: 'JPY=X',
-    AUDUSD: 'AUDUSD=X', USDCAD: 'CAD=X', USDCHF: 'CHF=X',
-    USOIL: 'CL=F', NGAS: 'NG=F', NAS100: '^NDX', SPX500: '^GSPC',
-    GER40: '^GDAXI', UK100: '^FTSE', QQQ: 'QQQ', SPY: 'SPY'
+const chartBitgetSymbols = {
+    XAUUSD: 'XAUUSDT', XAGUSD: 'XAGUSDT',
+    EURUSD: 'EURUSDUSDT', GBPUSD: 'GBPUSDUSDT', USDJPY: 'USDJPYUSDT',
+    NGAS: 'NATGASUSDT', NAS100: 'NDX100USDT', SPX500: 'SPXUSDT',
+    QQQ: 'QQQUSDT', SPY: 'SPYUSDT'
 };
 const chartIntervals = {
-    '1': { binance: '1m', yahoo: '1m', range: '1d' },
-    '5': { binance: '5m', yahoo: '5m', range: '5d' },
-    '15': { binance: '15m', yahoo: '15m', range: '5d' },
-    '60': { binance: '1h', yahoo: '60m', range: '1mo' },
-    D: { binance: '1d', yahoo: '1d', range: '3mo' }
+    '1': { binance: '1m', bitget: '1m' },
+    '5': { binance: '5m', bitget: '5m' },
+    '15': { binance: '15m', bitget: '15m' },
+    '60': { binance: '1h', bitget: '1H' },
+    D: { binance: '1d', bitget: '1D' }
 };
 let chartRequestController, chartResizeObserver;
 let activeChartState;
@@ -5735,98 +5728,74 @@ async function fetchChartJson(url, signal) {
         signal.removeEventListener('abort', abort);
     }
 }
-async function fetchYahooCandles(symbol, interval, signal) {
-    const settings = chartIntervals[interval];
-    const url = 'https://query1.finance.yahoo.com/v8/finance/chart/' +
-        encodeURIComponent(symbol) + '?interval=' + settings.yahoo + '&range=' + settings.range;
-    let lastError;
-    for (const proxy of [
-        'https://corsproxy.io/?' + encodeURIComponent(url),
-        'https://api.allorigins.win/raw?url=' + encodeURIComponent(url)
-    ]) {
-        try {
-            const data = await fetchChartJson(proxy, signal);
-            const result = data?.chart?.result?.[0];
-            const quote = result?.indicators?.quote?.[0];
-            if (!result?.timestamp || !quote) throw Error('No historical candles were returned.');
-            return result.timestamp.map((time, index) => ({
-                time: time * 1000,
-                open: Number(quote.open?.[index]),
-                high: Number(quote.high?.[index]),
-                low: Number(quote.low?.[index]),
-                close: Number(quote.close?.[index])
-            })).filter(candle => Number.isFinite(candle.time) && candle.open > 0 && candle.high > 0 &&
-                candle.low > 0 && candle.close > 0);
-        } catch (error) {
-            if (signal.aborted) throw error;
-            lastError = error;
-        }
+async function fetchBitgetCandles(symbol, interval, signal) {
+    const url = 'https://api.bitget.com/api/v2/mix/market/candles?symbol=' +
+        encodeURIComponent(symbol) + '&granularity=' + encodeURIComponent(interval) +
+        '&productType=USDT-FUTURES&limit=100';
+    const payload = await fetchChartJson(url, signal);
+    if (payload?.code !== '00000' || !Array.isArray(payload.data)) {
+        throw Error(payload?.msg || 'Historical market data is unavailable.');
     }
-    throw lastError || Error('Historical market data is unavailable.');
+    const candles = payload.data.map(row => ({
+        time: Number(row[0]),
+        open: Number(row[1]),
+        high: Number(row[2]),
+        low: Number(row[3]),
+        close: Number(row[4])
+    })).filter(candle => Number.isFinite(candle.time) && candle.open > 0 && candle.high > 0 &&
+        candle.low > 0 && candle.close > 0).sort((a, b) => a.time - b.time).slice(-100);
+    if (!candles.length) throw Error('No historical candles were returned.');
+    return candles;
+}
+function alignCandlesToQuote(candles, price) {
+    const latestClose = candles[candles.length - 1]?.close;
+    if (!Number.isFinite(price) || price <= 0 || !Number.isFinite(latestClose) || latestClose <= 0) {
+        return { candles, aligned: false };
+    }
+    const scale = price / latestClose;
+    return {
+        candles: candles.map(candle => ({
+            ...candle,
+            open: candle.open * scale,
+            high: candle.high * scale,
+            low: candle.low * scale,
+            close: candle.close * scale
+        })),
+        aligned: true
+    };
 }
 async function fetchChartCandles(item, interval, signal) {
     const settings = chartIntervals[interval];
     if (!settings) throw Error('Select a supported chart interval.');
-    let lastError;
     if (item?.cat === 'crypto') {
-        try {
-            const symbol = item.s.replace(/USD$/, 'USDT');
-            const url = 'https://api.binance.com/api/v3/klines?symbol=' +
-                encodeURIComponent(symbol) + '&interval=' + settings.binance + '&limit=100';
-            const rows = await fetchChartJson(url, signal);
-            if (!Array.isArray(rows)) throw Error('No historical candles were returned.');
-            const candles = rows.map(row => ({
-                time: Number(row[0]),
-                open: Number(row[1]),
-                high: Number(row[2]),
-                low: Number(row[3]),
-                close: Number(row[4])
-            })).filter(candle => Number.isFinite(candle.time) && candle.open > 0 && candle.high > 0 &&
-                candle.low > 0 && candle.close > 0);
-            if (candles.length) return { candles, source: 'Binance reference data' };
-        } catch (error) {
-            if (signal.aborted) throw error;
-            lastError = error;
-        }
-    } else {
-        const symbol = chartYahooSymbols[item?.s];
-        if (symbol) {
-            try {
-                const candles = await fetchYahooCandles(symbol, interval, signal);
-                if (candles.length) return { candles, source: 'Yahoo Finance reference data' };
-            } catch (error) {
-                if (signal.aborted) throw error;
-                lastError = error;
-            }
-        }
+        const symbol = item.s.replace(/USD$/, 'USDT');
+        const url = 'https://api.binance.com/api/v3/klines?symbol=' +
+            encodeURIComponent(symbol) + '&interval=' + settings.binance + '&limit=100';
+        const rows = await fetchChartJson(url, signal);
+        if (!Array.isArray(rows)) throw Error('No historical candles were returned.');
+        const candles = rows.map(row => ({
+            time: Number(row[0]),
+            open: Number(row[1]),
+            high: Number(row[2]),
+            low: Number(row[3]),
+            close: Number(row[4])
+        })).filter(candle => Number.isFinite(candle.time) && candle.open > 0 && candle.high > 0 &&
+            candle.low > 0 && candle.close > 0);
+        if (!candles.length) throw Error('No historical candles were returned.');
+        return { candles, source: 'Binance reference data', liveQuoteCompatible: true };
     }
-    const candles = chartSessionCandles(item, interval);
-    if (candles.length) return { candles, source: 'live session data' };
-    if (!chartYahooSymbols[item?.s] && item?.cat !== 'crypto') {
-        throw Error('Historical chart data is not available for this market yet.');
+    const symbol = chartBitgetSymbols[item?.s];
+    if (!symbol) {
+        throw Error('Historical candles are not available for ' + (item?.s || 'this market') + ' on the current chart feed.');
     }
-    if (lastError?.message?.startsWith('Market data request failed')) throw lastError;
-    throw Error('Historical market data is unavailable. Retry or wait for live quotes to build chart history.');
-}
-function chartSessionCandles(item, interval) {
-    const duration = ({ '1': 60000, '5': 300000, '15': 900000, '60': 3600000, D: 86400000 })[interval];
-    const history = item?.chartHistory || [];
-    if (!duration) return [];
-    const candles = [];
-    for (const sample of history) {
-        if (!Number.isFinite(sample.time) || !Number.isFinite(sample.price) || sample.price <= 0) continue;
-        const time = Math.floor(sample.time / duration) * duration;
-        let candle = candles[candles.length - 1];
-        if (!candle || candle.time !== time) {
-            candle = { time, open: sample.price, high: sample.price, low: sample.price, close: sample.price };
-            candles.push(candle);
-        } else {
-            candle.high = Math.max(candle.high, sample.price);
-            candle.low = Math.min(candle.low, sample.price);
-            candle.close = sample.price;
-        }
-    }
-    return candles.slice(-100);
+    const candles = await fetchBitgetCandles(symbol, settings.bitget, signal);
+    const aligned = alignCandlesToQuote(candles, item.p);
+    return {
+        candles: aligned.candles,
+        source: 'Bitget ' + symbol + ' reference data',
+        liveQuoteCompatible: aligned.aligned,
+        alignedToQuote: aligned.aligned
+    };
 }
 function drawCandlestickChart(canvas, candles, item, interval, source) {
     const width = canvas.clientWidth, height = canvas.clientHeight;
@@ -5899,7 +5868,8 @@ function drawCandlestickChart(canvas, candles, item, interval, source) {
 }
 function updateChartWithQuote(item) {
     const state = activeChartState;
-    if (!state || state.item.s !== item.s || elT('graph').hidden || !Number.isFinite(item.p) || item.p <= 0) return;
+    if (!state || !state.liveQuoteCompatible || state.item.s !== item.s || elT('graph').hidden ||
+        !Number.isFinite(item.p) || item.p <= 0) return;
     const duration = ({ '1': 60000, '5': 300000, '15': 900000, '60': 3600000, D: 86400000 })[state.interval];
     const time = Math.floor((item.updated || Date.now()) / duration) * duration;
     let candle = state.candles[state.candles.length - 1];
@@ -5941,13 +5911,15 @@ function loadGraph(force = false) {
     host.replaceChildren(canvas, status);
     fetchChartCandles(item, interval, controller.signal).then(result => {
         if (!host.contains(canvas) || controller.signal.aborted) return;
-        const { candles, source } = result;
+        const { candles, source, liveQuoteCompatible, alignedToQuote } = result;
         if (!candles.length) throw Error('No historical candles are available for this market.');
-        activeChartState = { canvas, candles, item, interval, source };
+        activeChartState = { canvas, candles, item, interval, source, liveQuoteCompatible };
         drawCandlestickChart(canvas, candles, item, interval, source);
-        status.textContent = source === 'live session data'
-            ? 'Showing prices collected during this session. '
-            : 'Reference prices may differ from the live trading quote. ';
+        status.textContent = alignedToQuote
+            ? 'Bitget reference candles scaled to the current platform quote. '
+            : source === 'Binance reference data'
+                ? 'Historical Binance candles with live market updates. '
+                : 'Historical reference candles; prices may differ from the live trading quote. ';
         status.append(retry);
         chartResizeObserver = new ResizeObserver(() => drawCandlestickChart(canvas, candles, item, interval, source));
         chartResizeObserver.observe(host);
